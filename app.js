@@ -7,6 +7,22 @@ let image = null;
 let latest = null;
 let latestThumb = '';
 
+// Formats any Date or string into "DD/MM/YYYY HH:MMAM/PM" on a single line
+function formatShortDate(val) {
+  if (!val) return '';
+  const d = val instanceof Date ? val : new Date(val);
+  if (isNaN(d.getTime())) return String(val).trim();
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  let hh = d.getHours();
+  const ampm = hh >= 12 ? 'PM' : 'AM';
+  hh = hh % 12 || 12;
+  const hhStr = String(hh).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} ${hhStr}:${min}${ampm}`;
+}
+
 function toHSV(r, g, b) {
   r /= 255; g /= 255; b /= 255;
   const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
@@ -172,7 +188,7 @@ function showLog(rows = getLog()) {
   $('table').innerHTML = '<tr><th>Photo</th><th>Date</th><th>Label</th><th>Cover</th><th>Green</th><th>Yellow</th><th>Shadow</th><th></th></tr>' +
     list.map((r, idx) => `<tr>
       <td>${r.thumb ? `<img class="thumb" src="${r.thumb}" alt="">` : '-'}</td>
-      <td>${String(r.date ?? '')}</td>
+      <td style="white-space:nowrap;">${formatShortDate(r.date)}</td>
       <td>${String(r.label ?? '').replace(/</g, '&lt;')}</td>
       <td>${r.cover ?? ''}%</td>
       <td>${r.green ?? ''}%</td>
@@ -197,7 +213,7 @@ function populateCompareSelectors(rows) {
   const selA = $('cmpA'), selB = $('cmpB');
   if (!selA || !selB) return;
   const prevA = selA.value, prevB = selB.value;
-  const opts = rows.map((r, i) => `<option value="${i}">#${i + 1}: ${r.date} ${r.label ? '(' + r.label.replace(/</g, '&lt;') + ')' : ''}</option>`).join('');
+  const opts = rows.map((r, i) => `<option value="${i}">#${i + 1}: ${formatShortDate(r.date)} ${r.label ? '(' + r.label.replace(/</g, '&lt;') + ')' : ''}</option>`).join('');
   selA.innerHTML = opts;
   selB.innerHTML = opts;
   if (rows.length >= 2) {
@@ -229,12 +245,12 @@ function renderComparison() {
     <div class="cmp-grid">
       <div class="cmp-card">
         ${a.thumb ? `<img src="${a.thumb}" alt="">` : ''}
-        <b>${a.date}</b> ${a.label ? '— ' + a.label.replace(/</g, '&lt;') : ''}<br>
+        <b style="white-space:nowrap;">${formatShortDate(a.date)}</b> ${a.label ? '— ' + a.label.replace(/</g, '&lt;') : ''}<br>
         Cover: <b>${a.cover}%</b> | Green: <b>${a.green}%</b> | Yellow: <b>${a.yellow}%</b> | Shadow: <b>${a.shadow || '-'}%</b>
       </div>
       <div class="cmp-card">
         ${b.thumb ? `<img src="${b.thumb}" alt="">` : ''}
-        <b>${b.date}</b> ${b.label ? '— ' + b.label.replace(/</g, '&lt;') : ''}<br>
+        <b style="white-space:nowrap;">${formatShortDate(b.date)}</b> ${b.label ? '— ' + b.label.replace(/</g, '&lt;') : ''}<br>
         Cover: <b>${b.cover}%</b> | Green: <b>${b.green}%</b> | Yellow: <b>${b.yellow}%</b> | Shadow: <b>${b.shadow || '-'}%</b>
       </div>
     </div>
@@ -252,7 +268,11 @@ async function fetchRemoteLog() {
     const sep = SCRIPT_URL.includes('?') ? '&' : '?';
     const res = await fetch(`${SCRIPT_URL}${sep}key=${encodeURIComponent(SECRET_KEY)}&action=list`);
     const data = await res.json();
-    const rows = Array.isArray(data) ? data : (Array.isArray(data.rows) ? data.rows : []);
+    const rawRows = Array.isArray(data) ? data : (Array.isArray(data.rows) ? data.rows : []);
+    const rows = rawRows.map(r => ({
+      ...r,
+      date: formatShortDate(r.date)
+    }));
     setLog(rows);
     showLog(rows);
     if ($('logStatus')) $('logStatus').textContent = 'Synced with shared Google Sheet log.';
@@ -266,7 +286,7 @@ $('saveBtn').onclick = () => {
   if (!latest) return;
   const rows = getLog();
   const row = {
-    date: new Date().toISOString().slice(0, 10),
+    date: formatShortDate(new Date()),
     label: $('label').value.trim(),
     cover: latest.cover.toFixed(1),
     green: latest.green.toFixed(1),
@@ -293,7 +313,7 @@ $('refreshLogBtn')?.addEventListener('click', fetchRemoteLog);
 
 $('csvBtn').onclick = () => {
   const text = 'date,label,cover_pct,green_pct,yellow_pct,shadow_pct\n' +
-    getLog().map(r => [r.date, '"' + String(r.label ?? '').replace(/"/g, '""') + '"', r.cover, r.green, r.yellow, r.shadow ?? ''].join(',')).join('\n');
+    getLog().map(r => ['"' + formatShortDate(r.date) + '"', '"' + String(r.label ?? '').replace(/"/g, '""') + '"', r.cover, r.green, r.yellow, r.shadow ?? ''].join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
   a.download = 'canopy_log.csv';
