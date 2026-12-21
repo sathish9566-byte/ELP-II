@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#10200a">
+<title>Cucumber Canopy Monitor</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <img src="logo.png" alt="" id="logo" onerror="this.style.display='none'">
+  <div>
+    <h1>Cucumber Canopy Monitor</h1>
+    <p>ELP-II  |  Sustainable Smart Agriculture  |  Brahmapuram, Vellore</p>
+  </div>
+</header>
+
+<div class="banner-wrap">
+  <div id="stageBanner" class="banner info-banner"></div>
+  <div id="phiBanner" class="banner danger-banner" hidden></div>
+</div>
+
+<main>
+  <section class="card">
+    <h2>1. Add a field photo</h2>
+    <input type="file" id="photo" accept="image/*" hidden>
+    <button id="pickBtn">Take or choose photo</button>
+
+    <label>Ignore top of photo (sky, trees): <span id="topVal">0</span>%</label>
+    <input type="range" id="top" min="0" max="60" value="0">
+    <label>Ignore bottom of photo (soil): <span id="botVal">0</span>%</label>
+    <input type="range" id="bot" min="0" max="60" value="0">
+    <label>Plant threshold (ExG): <span id="thrVal">0.10</span></label>
+    <input type="range" id="thr" min="3" max="30" value="10">
+  </section>
+
+  <section class="card" id="result" hidden>
+    <h2>2. Result</h2>
+    <canvas id="canvas"></canvas>
+    <p class="note">Green: healthy. Orange: yellowing. Blue: shadow, not scored. Grey bands: ignored area.</p>
+    <div class="grid">
+      <div class="box"><span>Canopy cover</span><b id="cover"></b></div>
+      <div class="box"><span>Green canopy</span><b id="green"></b></div>
+      <div class="box"><span>Yellowing</span><b id="yellow"></b></div>
+      <div class="box"><span>Shadow</span><b id="shadow"></b></div>
+    </div>
+    <p id="msg"></p>
+    <label>Label (ridge, zone, week)</label>
+    <input type="text" id="label" placeholder="e.g. Ridge 2 - Week 4">
+    <button id="saveBtn">Save to log</button>
+  </section>
+
+  <section class="card">
+    <h2>3. Weekly log</h2>
+    <div class="btn-row">
+      <button class="ghost" id="refreshLogBtn">Refresh shared log</button>
+      <button class="ghost" id="csvBtn">Download CSV</button>
+      <button class="ghost" id="clearBtn">Clear log</button>
+    </div>
+    <div class="scroll"><table id="table"></table></div>
+    <p class="note" id="logStatus">Synced with shared Google Sheet log (with offline cache and photo thumbnails on this phone).</p>
+  </section>
+
+  <section class="card">
+    <h2>4. Trend chart &amp; compare two weeks</h2>
+    <canvas id="trend"></canvas>
+    <p class="note">Built from the weekly log. Save a photo result each week to see the trend.</p>
+
+    <h3 class="subhead">Compare two log entries</h3>
+    <div class="two">
+      <div><label>Entry A (earlier)</label><select id="cmpA"></select></div>
+      <div><label>Entry B (later)</label><select id="cmpB"></select></div>
+    </div>
+    <div id="cmpBox" class="cmp-wrap"></div>
+  </section>
+
+  <section class="card">
+    <h2>5. Weather and drip irrigation advisor</h2>
+    <div class="two">
+      <div><label>Latitude</label><input type="number" id="lat" value="12.97" step="0.01"></div>
+      <div><label>Longitude</label><input type="number" id="lon" value="79.14" step="0.01"></div>
+      <div><label>Sowing date</label><input type="date" id="sow" value="2027-01-14"></div>
+      <div><label>Plot area (m2)</label><input type="number" id="area" value="810"></div>
+      <div><label>Total emitters in plot</label><input type="number" id="emitters" value="600" min="1"></div>
+      <div><label>Flow per emitter (L/hr)</label><input type="number" id="flow" value="2" step="0.5" min="0.1"></div>
+    </div>
+    <label>Fraction of plot wetted by drip (estimate): <span id="wetVal">0.60</span></label>
+    <input type="range" id="wet" min="30" max="100" value="60">
+    <button id="wxBtn">Get 7-day advice</button>
+    <div class="scroll"><table id="wx"></table></div>
+    <p id="wxSummary" class="good"></p>
+    <p id="risk"></p>
+    <p class="note">Weather and evapotranspiration from Open-Meteo. Water need = ET0 x crop coefficient (Kc, FAO-56 cucumber values) minus useful rain. Check actual soil moisture before irrigating.</p>
+  </section>
+
+  <section class="card">
+    <h2>6. Harvest log</h2>
+    <div class="two">
+      <div><label>Picking date</label><input type="date" id="hDate"></div>
+      <div>
+        <label>Crop</label>
+        <select id="hCrop">
+          <option value="cucumber">Cucumber</option>
+          <option value="greens">Greens</option>
+          <option value="other">Other (corn, flowers)</option>
+        </select>
+      </div>
+      <div><label>Weight (kg)</label><input type="number" id="hKg" step="0.1" min="0" placeholder="0"></div>
+      <div><label>Price (Rs/kg)</label><input type="number" id="hPrice" step="1" min="0" value="25"></div>
+    </div>
+    <button id="addHarvestBtn">Add picking</button>
+    <div class="scroll"><table id="hTable"></table></div>
+    <canvas id="yieldChart"></canvas>
+    <p class="note">Recorded pickings automatically update the sold quantities and income in Section 7.</p>
+  </section>
+
+  <section class="card">
+    <h2>7. Cost, profit and BC ratio</h2>
+    <div class="two">
+      <div><label>Seeds</label><input type="number" id="cost_seeds" class="cost" value="1200"></div>
+      <div><label>Manure and bio-inputs</label><input type="number" id="cost_manure" class="cost" value="1000"></div>
+      <div><label>Fertilizer</label><input type="number" id="cost_fert" class="cost" value="700"></div>
+      <div><label>Plant protection</label><input type="number" id="cost_prot" class="cost" value="500"></div>
+      <div><label>Drip and mulch</label><input type="number" id="cost_drip" class="cost" value="4000"></div>
+      <div><label>Trellis</label><input type="number" id="cost_trellis" class="cost" value="1000"></div>
+      <div><label>Drone spraying</label><input type="number" id="cost_drone" class="cost" value="900"></div>
+      <div><label>Packing, transport, other</label><input type="number" id="cost_other" class="cost" value="700"></div>
+      <div><label>Cucumber sold (kg) [from harvest]</label><input type="number" id="ckg" value="0" readonly></div>
+      <div><label>Avg cucumber price (Rs/kg)</label><input type="number" id="cpr" value="25" readonly></div>
+      <div><label>Greens sold (kg) [from harvest]</label><input type="number" id="gkg" value="0" readonly></div>
+      <div><label>Avg greens price (Rs/kg)</label><input type="number" id="gpr" value="25" readonly></div>
+      <div><label>Other income (Rs) [from harvest]</label><input type="number" id="oth" value="0" readonly></div>
+    </div>
+    <div class="grid">
+      <div class="box"><span>Total cost</span><b id="tc"></b></div>
+      <div class="box"><span>Gross return</span><b id="gr"></b></div>
+      <div class="box"><span>Net profit</span><b id="np"></b></div>
+      <div class="box"><span>BC ratio</span><b id="bc"></b></div>
+    </div>
+    <p class="note">BC ratio = gross return / total cost. Replace planned costs with actual receipts as the season progresses.</p>
+  </section>
+
+  <section class="card">
+    <h2>8. Field diary &amp; spray safety</h2>
+    <div class="two">
+      <div><label>Date</label><input type="date" id="dDate"></div>
+      <div>
+        <label>Activity</label>
+        <select id="dType">
+          <option value="Spray">Spray / Plant protection</option>
+          <option value="Fertilizer">Fertilizer / Fertigation</option>
+          <option value="Weeding">Weeding / Mulch care</option>
+          <option value="Drone">Drone pass</option>
+          <option value="Other">Other field work</option>
+        </select>
+      </div>
+      <div><label>Product / details</label><input type="text" id="dNote" placeholder="e.g. Neem oil / Mancozeb"></div>
+      <div><label>Waiting period before harvest (days)</label><input type="number" id="dPhi" value="0" min="0" max="60"></div>
+    </div>
+    <button id="addDiaryBtn">Add diary entry</button>
+    <div class="scroll"><table id="dTable"></table></div>
+    <p class="note">Any spray with a waiting period (PHI) triggers a red harvest safety alert at the top of the screen.</p>
+  </section>
+
+  <section class="card">
+    <h2>9. Plot location</h2>
+    <div id="map"></div>
+    <button id="locBtn">Use my location</button>
+    <p class="note">Tap the map to place your plot marker. Saved automatically in this browser.</p>
+  </section>
+
+  <section class="card no-print">
+    <h2>10. Report &amp; backup</h2>
+    <div class="btn-row">
+      <button id="printBtn">Print / Save PDF report</button>
+      <button class="ghost" id="backupBtn">Download full backup (.json)</button>
+      <button class="ghost" id="restoreBtn">Restore backup</button>
+      <input type="file" id="restoreFile" accept=".json,application/json" hidden>
+    </div>
+    <p class="note">Backup saves all logs, photo thumbnails, harvests, diary entries, settings, and map location into one file.</p>
+  </section>
+</main>
+
+<footer>Cucumber Canopy Monitor — Personal, non-commercial agricultural field tool (ELP-II, Brahmapuram, Vellore).</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js"></script>
+<script src="extras.js"></script>
+<script>
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+</script>
+</body>
+</html>
